@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <title>BotPulse Dashboard (Render)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body { background: #0B0F17; color: #E2E8F0; font-family: system-ui, -apple-system, Roboto, 'Helvetica Neue', Arial; }
+    .glass { background: rgba(17,24,39,0.85); backdrop-filter: blur(6px); }
+    #terminal { background: rgba(0,0,0,0.85); color: #9CA3AF; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, monospace; overflow:auto; }
+  </style>
+</head>
+<body class="p-4 space-y-4 max-w-xl mx-auto">
+  <header class="p-4 rounded-xl glass flex justify-between items-center">
+    <h1 class="font-bold text-white text-base">BotPulse Hosting</h1>
+    <span id="status-tag" class="text-xs text-rose-400 font-mono">Disconnected</span>
+  </header>
+
+  <!-- DEPLOYMENT CARD -->
+  <div class="p-4 rounded-xl glass space-y-3">
+    <h2 class="font-bold text-xs uppercase text-slate-400">Deploy Real Bot</h2>
+    <input id="bot-id" type="text" placeholder="Bot Unique ID (e.g. my-bot)" class="w-full p-2 rounded" />
+    <input id="bot-token" type="password" placeholder="Discord Bot Token" class="w-full p-2 rounded" />
+    <button onclick="deployBot()" class="w-full py-2.5 bg-indigo-600 text-white rounded">Deploy</button>
+  </div>
+
+  <!-- POWER CONTROLS -->
+  <div class="p-4 rounded-xl glass space-y-3">
+    <h2 class="font-bold text-xs uppercase text-slate-400">Process Controls</h2>
+    <div class="grid grid-cols-2 gap-2">
+      <button onclick="powerAction('stop')" class="py-2 bg-rose-600 text-white rounded">Stop</button>
+      <button onclick="powerAction('kill')" class="py-2 bg-red-700 text-white rounded">Kill</button>
+    </div>
+  </div>
+
+  <!-- LIVE LOGS -->
+  <div class="p-4 rounded-xl glass flex flex-col h-72 space-y-2">
+    <h2 class="font-bold text-xs uppercase text-slate-400">Live Process Terminal</h2>
+    <div id="terminal" class="flex-1 p-3 rounded-lg font-mono text-sm"></div>
+  </div>
+
+  <script>
+    let ws = null;
+    let currentBotId = '';
+
+    async function deployBot() {
+      const botId = document.getElementById('bot-id').value.trim();
+      const token = document.getElementById('bot-token').value.trim();
+      if (!botId || !token) return alert('Enter Bot ID and Token!');
+      currentBotId = botId;
+
+      const res = await fetch('/api/bots/deploy', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ botId, token })
+      });
+
+      const data = await res.json();
+      if (data.success) {
+        connectTerminal(botId);
+      } else {
+        alert('Error: ' + data.error);
+      }
+    }
+
+    function connectTerminal(botId) {
+      if (ws) ws.close();
+      const protocol = window.location.protocol === 'https:' ? 'wss' : 'ws';
+      ws = new WebSocket(`${protocol}://${window.location.host}/?botId=${encodeURIComponent(botId)}`);
+
+      ws.onopen = () => {
+        document.getElementById('status-tag').innerText = `Live: ${botId}`;
+        document.getElementById('status-tag').className = 'text-xs text-green-400 font-mono';
+      };
+
+      ws.onmessage = (e) => {
+        const payload = JSON.parse(e.data);
+        if (payload.type === 'output') {
+          const term = document.getElementById('terminal');
+          term.innerHTML += '<div>' + payload.data.replace(/\n/g, '<br/>') + '</div>';
+          term.scrollTop = term.scrollHeight;
+        }
+      };
+
+      ws.onclose = () => {
+        document.getElementById('status-tag').innerText = 'Disconnected';
+        document.getElementById('status-tag').className = 'text-xs text-rose-400 font-mono';
+      };
+    }
+
+    async function powerAction(action) {
+      if (!currentBotId) return alert('Deploy a bot first!');
+      await fetch(`/api/bots/${encodeURIComponent(currentBotId)}/power`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ action })
+      });
+    }
+  </script>
+</body>
+</html>
